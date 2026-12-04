@@ -201,6 +201,28 @@
             border-top: none;
             padding-top: 0;
         }
+        /* Embedded: fill the frame the site gives the tool. The chart takes whatever height the
+           controls and figures leave, so no empty band is left below the figures when the
+           "Exclude small series" box changes how many figures there are. */
+        html.embedded,
+        html.embedded body {
+            height: 100%;
+        }
+        html.embedded .container {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        html.embedded .controls,
+        html.embedded .stats {
+            flex: none;
+        }
+        html.embedded .chart-container {
+            flex: 1 1 0;
+            height: auto;
+            min-height: 260px;
+            overflow: hidden;
+        }
         @media (max-width: 900px) {
             .control-row,
             .stats-grid {
@@ -284,17 +306,17 @@
             'Inflation', 'Growth', 'Interest on Reserves', 'Interest on Reverse Repos'
         ];
 
-        // Each series keeps its own color, so hiding small series never repaints the others.
-        // This order was checked for color-blind separation between neighbouring colors.
+        // The original colors, tied to each series by name, so hiding small series never repaints the others.
         const SERIES_COLORS = {
-            'Change to Debt-to-GDP': '#1b64be',
-            'Primary Deficit': '#f47230',
-            'Returns on Treasuries': '#00b894',
-            'Inflation': '#f2a600',
-            'Growth': '#ee7fac',
-            'Interest on Reserves': '#008a17',
-            'Interest on Reverse Repos': '#6a4ce2'
+            'Change to Debt-to-GDP': '#1f77b4',
+            'Primary Deficit': '#d62728',
+            'Returns on Treasuries': '#ff7f0e',
+            'Inflation': '#2ca02c',
+            'Growth': '#9467bd',
+            'Interest on Reserves': '#8c564b',
+            'Interest on Reverse Repos': '#e377c2'
         };
+        const LINE_WIDTH = 3;
 
         const INK = '#1A1A1A';
         const INK_MUTED = '#5E5E5E';
@@ -479,7 +501,7 @@
                     data: cumulative[varName],
                     borderColor: SERIES_COLORS[varName],
                     backgroundColor: SERIES_COLORS[varName],
-                    borderWidth: isTotal ? 3 : 2,
+                    borderWidth: LINE_WIDTH,
                     pointRadius: 0,
                     pointHoverRadius: 5,
                     pointHoverBorderColor: '#FFFFFF',
@@ -615,4 +637,3 @@
     </script>
 </body>
 </html>
-
