@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audio player</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet">
+    <!--
+        Small audio player for joe-anderson.com, styled like the site's buttons.
+        Embed it in an iframe (height 52) and pass the audio in the address:
+          audio_player.html?src=<audio URL>&page=<episode page>&title=<episode title>
+        src   the MP3 address (required)
+        page  the episode's own web page, used as a fallback link if the audio can't play
+        title the episode title, read out by screen readers and shown on phone lock screens
+        show  the program name, shown on phone lock screens (optional)
+    -->
+    <style>
+        :root {
+            --ink: #1A1A1A;
+            --muted: #5E5E5E;
+            --rule: #E5E5E2;
+            --accent: #1F4E79;
+            --accent-dark: #0F2D4A;
+            --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+        }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; background: #FFFFFF; }
+        body { padding: 4px; font-family: var(--sans); color: var(--ink); }
+
+        .player {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            max-width: 560px;
+        }
+
+        .play {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            height: 44px;
+            padding: 0 20px;
+            border: 1px solid var(--accent);
+            border-radius: 0;
+            background: transparent;
+            color: var(--accent);
+            font: 500 15px/24px var(--sans);
+            cursor: pointer;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .play:hover,
+        .play[aria-pressed="true"] {
+            background: var(--accent);
+            color: #FFFFFF;
+        }
+        .play[aria-pressed="true"]:hover { background: var(--accent-dark); }
+        .play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .play svg { width: 12px; height: 12px; fill: currentColor; }
+        .play .icon-pause { display: none; }
+        .play[aria-pressed="true"] .icon-play { display: none; }
+        .play[aria-pressed="true"] .icon-pause { display: block; }
+
+        /* Progress bar: a range input, so it can be dragged, clicked and moved with the arrow keys */
+        .seek {
+            --p: 0%;
+            flex: 1 1 auto;
+            min-width: 60px;
+            height: 20px;
+            margin: 0;
+            background: transparent;
+            cursor: pointer;
+            -webkit-appearance: none;
+            appearance: none;
+        }
+        .seek:disabled { cursor: default; }
+        .seek::-webkit-slider-runnable-track {
+            height: 4px;
+            background: linear-gradient(to right, var(--accent) var(--p), var(--rule) var(--p));
+        }
+        .seek::-moz-range-track { height: 4px; background: var(--rule); }
+        .seek::-moz-range-progress { height: 4px; background: var(--accent); }
+        .seek::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 12px;
+            height: 12px;
+            margin-top: -4px;
+            border: 0;
+            border-radius: 50%;
+            background: var(--accent);
+        }
+        .seek::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border: 0;
+            border-radius: 50%;
+            background: var(--accent);
+        }
+        .seek:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        .time {
+            flex: none;
+            font-size: 13px;
+            line-height: 1;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .fallback {
+            display: none;
+            font-size: 15px;
+            font-weight: 500;
+            color: var(--accent);
+            line-height: 44px;
+        }
+        .player.failed > :not(.fallback) { display: none; }
+        .player.failed .fallback { display: inline; }
+
+        @media (max-width: 340px) {
+            .time { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="player" id="player">
+        <button class="play" id="play" type="button" aria-pressed="false">
+            <svg class="icon-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 0.8v10.4L11 6z"/></svg>
+            <svg class="icon-pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1h3.2v10H1.5zM7.3 1h3.2v10H7.3z"/></svg>
+            <span id="playLabel">Listen</span>
+        </button>
+        <input class="seek" id="seek" type="range" min="0" max="0" step="5" value="0" aria-label="Position in episode" disabled>
+        <span class="time" id="time" aria-hidden="true">0:00</span>
+        <a class="fallback" id="fallback" target="_blank" rel="noopener">Listen on the episode page ↗</a>
+    </div>
+    <audio id="audio" preload="metadata"></audio>
+
+    <script>
+        const params = new URLSearchParams(location.search);
+        const src = params.get('src');
+        const page = params.get('page');
+        const title = params.get('title') || 'Episode';
+
+        const player = document.getElementById('player');
+        const audio = document.getElementById('audio');
+        const playBtn = document.getElementById('play');
+        const playLabel = document.getElementById('playLabel');
+        const seek = document.getElementById('seek');
+        const time = document.getElementById('time');
+        const fallback = document.getElementById('fallback');
+        let seeking = false;
+
+        playBtn.setAttribute('aria-label', 'Listen: ' + title);
+
+        function fmt(s) {
+            if (!isFinite(s)) return '0:00';
+            s = Math.floor(s);
+            const h = Math.floor(s / 3600);
+            const m = Math.floor((s % 3600) / 60);
+            const sec = String(s % 60).padStart(2, '0');
+            return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+        }
+
+        function showTime() {
+            const d = audio.duration;
+            time.textContent = isFinite(d) ? `${fmt(audio.currentTime)} / ${fmt(d)}` : fmt(audio.currentTime);
+            if (!seeking && isFinite(d)) {
+                seek.value = audio.currentTime;
+            }
+            const pct = isFinite(d) && d > 0 ? (seek.value / d) * 100 : 0;
+            seek.style.setProperty('--p', pct + '%');
+            seek.setAttribute('aria-valuetext', `${fmt(seek.value)} of ${isFinite(d) ? fmt(d) : 'unknown'}`);
+        }
+
+        function fail() {
+            player.classList.add('failed');
+            if (page) {
+                fallback.href = page;
+            } else {
+                fallback.removeAttribute('href');
+                fallback.textContent = 'Audio unavailable';
+            }
+        }
+
+        if (!src) {
+            fail();
+        } else {
+            audio.src = src;
+        }
+
+        audio.addEventListener('loadedmetadata', () => {
+            seek.max = Math.floor(audio.duration);
+            seek.disabled = false;
+            showTime();
+        });
+        audio.addEventListener('timeupdate', showTime);
+        audio.addEventListener('play', () => {
+            playBtn.setAttribute('aria-pressed', 'true');
+            playLabel.textContent = 'Pause';
+        });
+        audio.addEventListener('pause', () => {
+            playBtn.setAttribute('aria-pressed', 'false');
+            playLabel.textContent = 'Listen';
+        });
+        audio.addEventListener('ended', () => {
+            audio.currentTime = 0;
+            showTime();
+        });
+        audio.addEventListener('error', fail);
+
+        playBtn.addEventListener('click', () => {
+            if (audio.paused) {
+                audio.play().catch(() => {});
+            } else {
+                audio.pause();
+            }
+        });
+
+        seek.addEventListener('input', () => {
+            seeking = true;
+            showTime();
+        });
+        seek.addEventListener('change', () => {
+            audio.currentTime = Number(seek.value);
+            seeking = false;
+            showTime();
+        });
+
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = new MediaMetadata({ title: title, artist: params.get('show') || '' });
+        }
+    </script>
+</body>
+</html>
